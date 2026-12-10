@@ -1,0 +1,45 @@
+{
+  "format": "review-sources/1",
+  "sources": [
+    {
+      "id": "intake",
+      "edition": 1,
+      "kind": "policy",
+      "caseKey": null,
+      "title": "审阅前收集日期",
+      "effective": "2026-01-01",
+      "expires": "2027-01-01",
+      "body": "记日📌\n请核对来件日期。"
+    },
+    {
+      "id": "intake",
+      "edition": 2,
+      "kind": "policy",
+      "caseKey": null,
+      "title": "审阅前收集日期",
+      "effective": "2027-01-01",
+      "expires": null,
+      "body": "新句📎\n请补看时间戳。"
+    },
+    {
+      "id": "receipt",
+      "edition": 1,
+      "kind": "fact",
+      "caseKey": "sample",
+      "title": "合成来件",
+      "effective": "2026-01-01",
+      "expires": null,
+      "body": "来件日：三月十日。"
+    },
+    {
+      "id": "archive",
+      "edition": 1,
+      "kind": "fact",
+      "caseKey": "elsewhere",
+      "title": "合成来件",
+      "effective": "2026-01-01",
+      "expires": null,
+      "body": "来件日：三月十日。"
+    }
+  ]
+}

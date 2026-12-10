@@ -1,0 +1,8 @@
+{"type":"open","caseKey":"sample","asOf":"2026-07-01","topics":[{"name":"rule","basis":"policy"},{"name":"context","basis":"fact"},{"name":"ask","basis":"question"}],"seq":1}
+{"type":"begin","revision":1,"author":"assistant","seq":2}
+{"type":"append","revision":1,"part":1,"body":"rule|需先核对来件日{intake@1","seq":3}
+{"type":"append","revision":1,"part":2,"body":":0..6}\ncontext|已有来件记录{receipt@1:0..9}\nask|能否补充邮寄日期？\n","seq":4}
+{"type":"seal","revision":1,"seq":5}
+{"type":"review","revision":1,"clause":1,"claimDigest":"2edde4eaa6708650d380e6f07d6d76e7cf0ed1ec78fb7bb58dca9feeb2091a5c","reviewer":"reader","verdict":"accept","note":"已核对原材料","seq":6}
+{"type":"review","revision":1,"clause":2,"claimDigest":"3529bd3312dff181e0b866c2bdc63b3fa766839a26d1d44a532a5ec3aa071d2b","reviewer":"reader","verdict":"accept","note":"已核对原材料","seq":7}
+{"type":"review","revision":1,"clause":3,"claimDigest":"9f7428f70f0958b6f91bee0201a5e3bbc24ab11849d1784f2f08102e7fa2c795","reviewer":"reader","verdict":"accept","note":"已核对原材料","seq":8}
