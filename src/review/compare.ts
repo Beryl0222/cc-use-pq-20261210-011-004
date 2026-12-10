@@ -92,8 +92,8 @@ export function compareDrafts(report: JournalReport, earlier: number, later: num
   indexDraft(index,after,'after');
   return {
     caseKey:report.case.caseKey,
-    before:{revision:earlier,readiness:assessReadiness(report.case,before)},
-    after:{revision:later,readiness:assessReadiness(report.case,after)},
+    before:{revision:earlier,readiness:assessReadiness(report.case,before,report.corrections)},
+    after:{revision:later,readiness:assessReadiness(report.case,after,report.corrections)},
     claims:[...index.values()].map(classify),
   };
 }

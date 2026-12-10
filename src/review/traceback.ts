@@ -2,6 +2,7 @@ import { fail } from '../common/value.js';
 import type { ClaimIssue, IssueCode } from '../evidence/assessment.js';
 import type { SelectedEvidence } from '../evidence/catalog.js';
 import type { Decision, InputSpan } from '../reply/draft.js';
+import { recheckClaim, type ClaimRecheck } from './recheck.js';
 import type { JournalReport } from './journal.js';
 
 export interface AnswerRange {
@@ -36,6 +37,8 @@ export interface ClaimOrigin {
   issues: ClaimIssue[];
   currentReview: Decision | null;
   previousReviews: Decision[];
+  /** Original citation segment plus correction impact and re-review routing. */
+  recheck: ClaimRecheck;
 }
 
 export class AnswerOrigins {
@@ -92,6 +95,7 @@ export function locateClaim(report: JournalReport, revision: number, ordinal: nu
   const claim = selected.claim;
   const answer = {start:claim.start,end:claim.end};
   const currentReview = draft.activeReviews.find(decision => decision.ordinal === ordinal) ?? null;
+  const recheck = recheckClaim(draft,selected,report.corrections,report.case);
   return {
     caseKey:report.case.caseKey,revision,ordinal,topic:claim.topic,statement:claim.text,
     digest:claim.digest,answer,wire:origins.trace(answer),
@@ -101,5 +105,6 @@ export function locateClaim(report: JournalReport, revision: number, ordinal: nu
     }),
     issues:selected.issues,currentReview,
     previousReviews:draft.reviewHistory.filter(decision => decision.ordinal === ordinal && decision.seq !== currentReview?.seq),
+    recheck,
   };
 }

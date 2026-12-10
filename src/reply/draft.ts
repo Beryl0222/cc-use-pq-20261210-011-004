@@ -26,6 +26,8 @@ export interface DraftView {
   author: string;
   state: 'writing' | 'sealed' | 'abandoned';
   reason: string | null;
+  sealSeq: number | null;
+  sealFrameStart: number | null;
   parser: ParserProgress;
   claims: AssessedClaim[];
   reviewHistory: Decision[];
@@ -44,6 +46,8 @@ export class Draft {
   private assessed: AssessedClaim[] = [];
   private state: DraftView['state'] = 'writing';
   private reason: string | null = null;
+  private sealSeq: number | null = null;
+  private sealFrameStart: number | null = null;
 
   constructor(readonly revision: number, readonly author: string) {}
 
@@ -59,9 +63,11 @@ export class Draft {
     this.spans.push({part:event.part,frameStart,frameEnd,answerStart,answerEnd:this.parser.progress().bytes});
   }
 
-  seal(assessor: ClaimAssessor): void {
+  seal(assessor: ClaimAssessor, seq: number, frameStart: number): void {
     if (!this.isWriting()) fail('draft-state','only a writing draft can be sealed');
     this.assessed = this.parser.finish().map(claim => assessor.assess(claim));
+    this.sealSeq = seq;
+    this.sealFrameStart = frameStart;
     this.state = 'sealed';
   }
 
@@ -92,6 +98,7 @@ export class Draft {
   view(): DraftView {
     return {
       revision:this.revision,author:this.author,state:this.state,reason:this.reason,
+      sealSeq:this.sealSeq,sealFrameStart:this.sealFrameStart,
       parser:this.parser.progress(),
       claims:structuredClone(this.assessed),
       reviewHistory:this.history.map(row => ({...row})),

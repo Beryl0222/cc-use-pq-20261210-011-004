@@ -4,6 +4,7 @@ import { CAPTURE_LIMIT, type Frame, FrameReader, type FramingProgress } from '..
 import { canonical, fail, FormatError, sha256 } from '../common/value.js';
 import { ClaimAssessor } from '../evidence/assessment.js';
 import { type CaseScope, EvidenceCatalog } from '../evidence/catalog.js';
+import { MaterialTimeline, type CorrectionView } from '../evidence/corrections.js';
 import { Draft, type DraftView } from '../reply/draft.js';
 
 const PHYSICAL_FRAME_LIMIT = 32_768;
@@ -18,6 +19,7 @@ export interface JournalReport {
   lastSequence: number;
   closeReason: string | null;
   drafts: DraftView[];
+  corrections: CorrectionView[];
   capture: CapturePrefix;
   framing: FramingProgress;
 }
@@ -32,11 +34,14 @@ export interface CapturePrefix {
 export class ReviewJournal {
   private readonly drafts = new Map<number,Draft>();
   private readonly accepted: string[] = [];
+  private readonly timeline: MaterialTimeline;
   private inputCase: CaseHeader | null = null;
   private assessor: ClaimAssessor | null = null;
   private closed: string | null = null;
 
-  constructor(private readonly catalog: EvidenceCatalog) {}
+  constructor(private readonly catalog: EvidenceCatalog) {
+    this.timeline = new MaterialTimeline(catalog);
+  }
 
   apply(event: JournalEvent, frame: Frame): 'accepted' | 'duplicate' {
     const fingerprint = sha256(canonical(event));
@@ -61,7 +66,13 @@ export class ReviewJournal {
       lastSequence:this.accepted.length,
       closeReason:this.closed,
       drafts:[...this.drafts.values()].map(draft => draft.view()),
+      corrections:this.timeline.ledgerView(),
     };
+  }
+
+  /** The ordered correction ledger for the prefix processed so far. */
+  corrections(): readonly CorrectionView[] {
+    return this.timeline.entries();
   }
 
   private applyNew(event: JournalEvent, frame: Frame): void {
@@ -70,7 +81,7 @@ export class ReviewJournal {
         if (this.inputCase) fail('case-already-open','a capture may contain one case',frame.start);
         const {caseKey,asOf,topics} = event;
         this.inputCase = {caseKey,asOf,topics};
-        this.assessor = new ClaimAssessor(this.catalog,this.inputCase,topics);
+        this.assessor = new ClaimAssessor(this.timeline,this.inputCase,topics);
         break;
       }
       case 'begin': {
@@ -91,13 +102,16 @@ export class ReviewJournal {
         this.draft(event.revision,frame.start).append(event,frame.start,frame.end);
         break;
       case 'seal':
-        this.draft(event.revision,frame.start).seal(this.assessor!);
+        this.draft(event.revision,frame.start).seal(this.assessor!,event.seq,frame.start);
         break;
       case 'review':
         this.draft(event.revision,frame.start).review(event,frame.start);
         break;
       case 'abandon':
         this.draft(event.revision,frame.start).abandon(event.reason);
+        break;
+      case 'source-correction':
+        this.timeline.apply(event,frame.start);
         break;
     }
   }

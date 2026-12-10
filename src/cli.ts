@@ -4,6 +4,7 @@ import { assessReadiness, makePacket, selectPacket, verifyPacket } from './revie
 
 import { compareDrafts } from './review/compare.js';
 import { locateClaim } from './review/traceback.js';
+import { recheckDraft, recheckReport } from './review/recheck.js';
 
 const USAGE = [
   'Usage:',
@@ -11,11 +12,12 @@ const USAGE = [
   '  reply-review inspect CAPTURE.rvw SOURCES.json [--chunk BYTES]',
   '  reply-review locate CAPTURE.rvw SOURCES.json --revision N --clause N [--chunk BYTES]',
   '  reply-review compare CAPTURE.rvw SOURCES.json --before N --after N [--chunk BYTES]',
+  '  reply-review recheck CAPTURE.rvw SOURCES.json [--revision N] [--chunk BYTES]',
   '  reply-review issue CAPTURE.rvw SOURCES.json PACKET.json [--revision N] [--chunk BYTES]',
   '  reply-review verify CAPTURE.rvw SOURCES.json PACKET.json [--chunk BYTES]',
 ].join('\n');
 
-type Command = 'inspect' | 'issue' | 'verify' | 'locate' | 'compare';
+type Command = 'inspect' | 'issue' | 'verify' | 'locate' | 'compare' | 'recheck' | 'corrections' | 'correction';
 
 interface Options {
   capture: string;
@@ -42,7 +44,9 @@ function paths(values: readonly string[], count: number): string[] {
 }
 
 function options(command: Command, args: readonly string[]): Options {
-  const count = command === 'inspect' || command === 'locate' || command === 'compare' ? 2 : 3;
+  const twoPaths = command === 'inspect' || command === 'locate' || command === 'compare' ||
+    command === 'recheck' || command === 'corrections' || command === 'correction';
+  const count = twoPaths ? 2 : 3;
   const [capture,sources,packet] = paths(args,count);
   const result: Options = {capture:capture!,sources:sources!,packet,chunk:4096};
   const seen = new Set<string>();
@@ -52,7 +56,8 @@ function options(command: Command, args: readonly string[]): Options {
     seen.add(flag);
     if (flag === '--chunk') {
       result.chunk = optionInteger(args[index+1],65536,flag);
-    } else if (flag === '--revision' && (command === 'issue' || command === 'locate')) {
+    } else if (flag === '--revision' && (command === 'issue' || command === 'locate' ||
+        command === 'recheck' || command === 'corrections' || command === 'correction')) {
       result.revision = optionInteger(args[index+1],64,flag);
     } else if (flag === '--clause' && command === 'locate') {
       result.clause = optionInteger(args[index+1],256,flag);
@@ -88,7 +93,11 @@ async function run(args: string[]): Promise<void> {
     json(await encodeEvents(input!,output!));
     return;
   }
-  if (command !== 'inspect' && command !== 'issue' && command !== 'verify' && command !== 'locate' && command !== 'compare') fail('usage','unknown command');
+  if (command !== 'inspect' && command !== 'issue' && command !== 'verify' && command !== 'locate' &&
+      command !== 'compare' && command !== 'recheck' && command !== 'corrections' &&
+      command !== 'correction') {
+    fail('usage','unknown command');
+  }
   const input = options(command,rest);
   const catalog = await readCatalog(input.sources);
   if (command === 'verify') {
@@ -101,12 +110,19 @@ async function run(args: string[]): Promise<void> {
     return;
   }
   const report = await readJournal(input.capture,catalog,{
-    chunkSize:input.chunk,allowPartial:command === 'inspect' || command === 'locate' || command === 'compare',
+    chunkSize:input.chunk,allowPartial:command === 'inspect' || command === 'locate' ||
+      command === 'compare' || command === 'recheck' || command === 'corrections' || command === 'correction',
   });
   if (command === 'inspect') {
     json({...report,sourcePackSha256:catalog.digest,drafts:report.drafts.map(draft => ({
-      ...draft,readiness:assessReadiness(report.case,draft),
+      ...draft,
+      readiness:assessReadiness(report.case,draft,report.corrections),
+      recheck:report.case ? recheckDraft(report.case,draft,report.corrections) : null,
     }))});
+    return;
+  }
+  if (command === 'recheck' || command === 'corrections' || command === 'correction') {
+    json({sourcePackSha256:catalog.digest,...recheckReport(report,input.revision)});
     return;
   }
   if (command === 'locate') {

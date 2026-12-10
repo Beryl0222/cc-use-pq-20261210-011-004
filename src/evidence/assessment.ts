@@ -1,6 +1,7 @@
 import type { Topic } from '../capture/events.js';
 import type { Citation, Clause } from '../reply/markup.js';
-import { type CaseScope, EvidenceCatalog, type SelectedEvidence, type SourceIssue } from './catalog.js';
+import { type CaseScope, type SelectedEvidence, type SourceIssue } from './catalog.js';
+import type { SourceResolver } from './corrections.js';
 
 export type IssueCode = SourceIssue | 'undeclared-topic' | 'duplicate-reference' | 'undeclared-question-evidence' | 'missing-basis';
 
@@ -34,7 +35,7 @@ export class ClaimAssessor {
   private readonly topicByName = new Map<string, Topic>();
 
   constructor(
-    private readonly catalog: EvidenceCatalog,
+    private readonly resolver: SourceResolver,
     private readonly scope: CaseScope,
     topics: readonly Topic[],
   ) {
@@ -54,7 +55,7 @@ export class ClaimAssessor {
       if (seen.has(markerKey)) {
         issue = 'duplicate-reference';
       } else {
-        const outcome = this.catalog.resolve(marker,this.scope);
+        const outcome = this.resolver.resolve(marker,this.scope);
         if (outcome.found) evidence = outcome.evidence;
         else issue = outcome.issue;
         seen.add(markerKey);

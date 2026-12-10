@@ -1,8 +1,10 @@
 import { CAPTURE_LIMIT } from '../capture/frame.js';
 import { canonical, equalHash, exact, fail, hashField, integer, object, sha256 } from '../common/value.js';
 import type { AssessedClaim } from '../evidence/assessment.js';
+import type { CorrectionView } from '../evidence/corrections.js';
 import type { Decision, DraftView } from '../reply/draft.js';
 import { AnswerOrigins, type WireOrigin } from './traceback.js';
+import { recheckDraft, type ClaimRecheck } from './recheck.js';
 import type { CaseHeader, CapturePrefix, JournalReport } from './journal.js';
 
 const FORMAT = 'review-packet/1';
@@ -14,14 +16,20 @@ export interface Readiness {
   returnedClauses: number[];
   unreviewedClauses: number[];
   invalidClauses: number[];
+  recheckClauses: number[];
 }
 
-export function assessReadiness(header: CaseHeader | null, draft: DraftView | undefined): Readiness {
+export function assessReadiness(
+  header: CaseHeader | null,
+  draft: DraftView | undefined,
+  corrections?: readonly CorrectionView[],
+): Readiness {
   const reasons: string[] = [];
   const missingTopics: string[] = [];
   const returnedClauses: number[] = [];
   const unreviewedClauses: number[] = [];
   const invalidClauses: number[] = [];
+  let recheckClauses: number[] = [];
   if (!header) reasons.push('case-not-open');
   if (!draft) reasons.push('no-draft');
   else if (draft.state !== 'sealed') reasons.push('draft-not-sealed');
@@ -39,18 +47,30 @@ export function assessReadiness(header: CaseHeader | null, draft: DraftView | un
       if (!decision) unreviewedClauses.push(ordinal);
       else if (decision.verdict === 'return') returnedClauses.push(ordinal);
     }
+    if (corrections) {
+      const analysis = recheckDraft(header,draft,corrections);
+      // Only an active accept whose decision predates a material change blocks
+      // signing; returned or unreviewed clauses already block on their own.
+      recheckClauses = analysis.claims
+        .filter(claim => claim.status === 'recheck-needed' &&
+          decisions.get(claim.ordinal)?.verdict === 'accept')
+        .map(claim => claim.ordinal)
+        .sort((a,b) => a - b);
+    }
   }
   if (missingTopics.length) reasons.push('missing-topics');
   if (invalidClauses.length) reasons.push('unresolved-evidence');
   if (returnedClauses.length) reasons.push('returned-claims');
   if (unreviewedClauses.length) reasons.push('unreviewed-claims');
-  return {ready:reasons.length === 0,reasons,missingTopics,returnedClauses,unreviewedClauses,invalidClauses};
+  if (recheckClauses.length) reasons.push('recheck-required');
+  return {ready:reasons.length === 0,reasons,missingTopics,returnedClauses,unreviewedClauses,invalidClauses,recheckClauses};
 }
 
 interface PacketClaim {
   statement: AssessedClaim;
   review: Decision;
   answerFrames: WireOrigin[];
+  recheck: ClaimRecheck;
 }
 
 export interface PacketBody {
@@ -60,6 +80,7 @@ export interface PacketBody {
   case: CaseHeader;
   revision: number;
   author: string;
+  corrections: CorrectionView[];
   claims: PacketClaim[];
 }
 
@@ -70,16 +91,21 @@ export function makePacket(report: JournalReport, sourcePackSha256: string, revi
   const draft = revision === undefined
     ? report.drafts.at(-1)
     : report.drafts.find(candidate => candidate.revision === revision);
-  const state = assessReadiness(report.case,draft);
+  const state = assessReadiness(report.case,draft,report.corrections);
   if (!state.ready || !draft || !report.case) fail('packet-blocked',canonical(state));
   const decisions = new Map(draft.activeReviews.map(review => [review.ordinal,review]));
   const origins = new AnswerOrigins(draft.fragments);
+  const rechecks = new Map(
+    recheckDraft(report.case,draft,report.corrections).claims.map(claim => [claim.ordinal,claim]),
+  );
   const body: PacketBody = {
     format:FORMAT, sourcePackSha256, capture:report.capture, case:report.case,
-    revision:draft.revision,author:draft.author,claims:draft.claims.map(statement => ({
+    revision:draft.revision,author:draft.author,corrections:report.corrections,
+    claims:draft.claims.map(statement => ({
       statement,
       review:decisions.get(statement.claim.ordinal)!,
       answerFrames:origins.trace({start:statement.claim.start,end:statement.claim.end}),
+      recheck:rechecks.get(statement.claim.ordinal)!,
     })),
   };
   return {...body,packetSha256:sha256(canonical(body))};
@@ -94,7 +120,15 @@ export interface PacketSelector {
 
 export function selectPacket(value: unknown): PacketSelector {
   const packet = object(value,'review packet');
-  exact(packet,['format','sourcePackSha256','capture','case','revision','author','claims','packetSha256'],'review packet');
+  const required = ['format','sourcePackSha256','capture','case','revision','author','claims','packetSha256'] as const;
+  for (const key of required) {
+    if (!Object.hasOwn(packet,key)) fail('shape','review packet is missing ' + key);
+  }
+  for (const key of Object.keys(packet)) {
+    if (!required.includes(key as typeof required[number]) && key !== 'corrections') {
+      fail('shape','review packet has unexpected field ' + key);
+    }
+  }
   if (packet.format !== FORMAT) fail('packet-version','unsupported review packet format');
   const {packetSha256, ...body} = packet;
   if (!equalHash(sha256(canonical(body)),hashField(packetSha256,'packet digest'))) {
